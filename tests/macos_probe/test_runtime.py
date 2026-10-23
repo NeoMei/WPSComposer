@@ -664,12 +664,89 @@ def test_identified_isolated_activation_removes_stage_after_verified_exit(monkey
     probe.close()
 
 
-def test_strict_process_lookup_does_not_treat_ps_failure_as_exit(monkeypatch):
+@pytest.mark.parametrize("failure", [
+    runtime.subprocess.TimeoutExpired("ps", 1),
+    OSError("ps unavailable"),
+    runtime.subprocess.CalledProcessError(1, "ps", stderr="permission denied"),
+    runtime.subprocess.CalledProcessError(2, "ps"),
+])
+def test_strict_process_lookup_does_not_treat_ps_failure_as_exit(monkeypatch, failure):
     def fail(*args, **kwargs):
-        raise runtime.subprocess.TimeoutExpired('ps', 1)
+        raise failure
     monkeypatch.setattr(runtime.subprocess, 'run', fail)
-    with pytest.raises(RuntimeError, match='identity'):
+    with pytest.raises(RuntimeError, match='identity') as caught:
         runtime.read_wps_process_identity(201, Path('/Applications/wpsoffice.app'), strict=True)
+    assert caught.value.__cause__ is failure
+
+
+@posix_only
+def test_owned_zombie_is_verified_exited_without_signaling(monkeypatch, tmp_path):
+    process = runtime.subprocess.Popen(["/bin/sleep", "60"])
+    try:
+        process.terminate()
+        # Observe exit without reaping: ps retains the PID as a zombie.
+        deadline = runtime.time.monotonic() + 5
+        while True:
+            observed = runtime.subprocess.run(
+                ["ps", "-p", str(process.pid), "-o", "stat="],
+                check=True, capture_output=True, text=True,
+            )
+            if observed.stdout.strip().startswith("Z"):
+                break
+            assert runtime.time.monotonic() < deadline, "owned sleep did not exit"
+            runtime.time.sleep(0.01)
+        probe = runtime.ProbeRuntime(
+            tmp_path, tmp_path / "runtime", "http://bridge", "token",
+            wps_app=tmp_path / "wpsoffice.app",
+        )
+        probe._owned_wps_processes = {process.pid: _identity(process.pid)}
+        monkeypatch.setattr(runtime.os, "kill", lambda *a: pytest.fail("zombie signaled"))
+
+        probe._terminate_owned_wps()
+
+        assert probe._owned_wps_processes == {}
+    finally:
+        process.wait()
+
+
+@posix_only
+def test_strict_process_lookup_rejects_real_live_other_executable(tmp_path):
+    process = runtime.subprocess.Popen(["/bin/sleep", "60"])
+    try:
+        with pytest.raises(RuntimeError, match="identity"):
+            runtime.read_wps_process_identity(
+                process.pid, tmp_path / "wpsoffice.app", strict=True,
+            )
+    finally:
+        process.terminate()
+        process.wait()
+
+
+@pytest.mark.parametrize("state", ["S", "R+"])
+def test_strict_process_lookup_preserves_live_exact_identity(monkeypatch, state):
+    app = Path("/Applications/wpsoffice.app")
+    executable = str((app / "Contents/MacOS/wpsoffice").resolve())
+    def observe(command, **kwargs):
+        assert command[-1] == "pid=,lstart=,stat=,command="
+        return runtime.subprocess.CompletedProcess(
+            command, 0, f"201 Fri Oct 23 17:28:29 2026 {state} {executable}\n",
+        )
+    monkeypatch.setattr(runtime.subprocess, "run", observe)
+    assert runtime.read_wps_process_identity(201, app, strict=True) == ProcessIdentity(
+        201, "Fri Oct 23 17:28:29 2026", executable,
+    )
+
+
+@pytest.mark.parametrize("output", [
+    "201 Fri Oct 23 17:28:29 2026 S <defunct>",
+    "202 Fri Oct 23 17:28:29 2026 Z <defunct>",
+    "201 malformed Z <defunct>",
+])
+def test_strict_process_lookup_requires_positive_matching_zombie(monkeypatch, output):
+    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k:
+        runtime.subprocess.CompletedProcess(a[0], 0, output))
+    with pytest.raises(RuntimeError, match="identity"):
+        runtime.read_wps_process_identity(201, Path("/Applications/wpsoffice.app"), strict=True)
 
 
 def test_runtime_never_signals_user_wps_launched_during_run(monkeypatch, tmp_path):
