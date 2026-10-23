@@ -43,6 +43,7 @@
 ### 5. Windows COM 样式键兼容
 - plan 发射 **camelCase** 样式键（对齐 macOS addin），`writer.py` `_STYLE_CAMEL_KEYS` 提供 snake_case 别名
 - 删除别名 = Windows 路径 M5 样式**整体静默丢弃**（0.8.0 隐藏 bug）
+- Windows 的 `Heading 1`–`Heading 6` 定义必须通过内置样式 ID 配置，避免本地化 Word 把英文名称建成另一套样式。插入标题只为当前文档中尚未配置的级别安装 legacy 默认值，不得覆盖 M5 已配置的字体、字号、黑色文字与段落间距。
 
 ## 保护机制
 
@@ -52,6 +53,7 @@
 | `tests/longform/test_plan.py::test_build_policy_returns_stable_defaults` | 正文仿宋默认值 |
 | `tests/longform/test_semantic.py::test_title_anchored_level2_headings_get_native_numbering` | 层级降级 + 前缀剥离 + decimal 编号 |
 | `tests/test_writer_renderer.py::test_configure_style_accepts_camelcase_longform_keys` | Windows 键别名 |
+| `tests/test_windows_heading_profiles.py` | Windows M5 配置后原生插入保留 profile、本地化内置样式、显式覆盖、legacy 默认值与文档隔离 |
 
 快照（改排版必然变化，diff 必须只含预期块）：
 - `tests/longform_m2/snapshots/*_ops.json`（academic、degradation）

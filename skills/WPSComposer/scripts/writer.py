@@ -275,6 +275,15 @@ class WriterComposer(BaseComposer):
             except Exception:
                 continue
             self._configure_style(style, props, is_char=False)
+            self._configured_heading_levels().add(int(level))
+
+    def _configured_heading_levels(self):
+        """Track initialization per document, including a reused composer."""
+        state = getattr(self, "_heading_style_state", None)
+        if state is None or state[0] is not self._doc:
+            state = (self._doc, set())
+            self._heading_style_state = state
+        return state[1]
 
     def apply_heading_text_color(self, color):
         """Apply one text color to the built-in Heading 1-6 styles."""
@@ -290,6 +299,12 @@ class WriterComposer(BaseComposer):
         name = props.get("name", key)
         stype = props.get("type", "paragraph")
         is_char = (stype == "character")
+        heading = re.fullmatch(r"Heading ([1-6])", str(name))
+        if heading and not is_char:
+            # Built-in names are localized in Word. Configure the same style
+            # object used by insertion and numbering, never an English alias.
+            self.ensure_heading_styles({int(heading.group(1)): props})
+            return
         doc = self._doc
         try:
             style = doc.Styles(name)
@@ -744,8 +759,8 @@ class WriterComposer(BaseComposer):
         from .reference_styles import get_heading_style
 
         level = min(max(int(level), 1), 6)
-        props = get_heading_style(level)
-        self.ensure_heading_styles({level: props})
+        if level not in self._configured_heading_levels():
+            self.ensure_heading_styles({level: get_heading_style(level)})
         style_idx = -(level + 1)
 
         s = self.selection
