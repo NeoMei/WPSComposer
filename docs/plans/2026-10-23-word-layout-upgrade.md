@@ -28,3 +28,16 @@ Native Windows and native Word acceptance remain unclaimed without those applica
 | 2/3 | inline input, closed run schema, saved DOCX ranges | docs and native acceptance after integration |
 
 Baseline: HEAD 369f56e42cc3a911a70caf7cbe1da2fdf3586048; 2883 passed / 13 skipped after attaching pinned node_modules. Existing docs-only skill changes copied into candidate, retained for task 3.
+
+## Completed acceptance and authorized publication (2026-10-23)
+
+The original scope above is historical. The user subsequently requested native
+Windows validation and publication. Candidate `55058675` completed Windows WPS
+and Microsoft Word generation, save/close/reopen, native heading insertion and
+deletion, and 18-page visual review. Windows tests: 2937 passed / 47 skipped;
+Mac tests: 2943 passed / 13 skipped. Mac native generation, conversion and the
+installed skill entrypoints were also verified. Windows GUI clicks remain
+unperformed; typography and pagination observations are documented separately.
+Release `0.10.0` publishes the accepted runtime with synchronized version
+metadata; see [the release notes](../releases/0.10.0.md) for the public acceptance
+scope, limitations and installation instructions.

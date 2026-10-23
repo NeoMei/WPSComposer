@@ -4,6 +4,8 @@
 
 WPSComposer 让 AI agent 通过真实 Office 排版引擎生成文档：WPS 支持 DOCX、PDF、XLSX、PPTX；Microsoft Word 支持 DOCX/PDF 生成和 DOC/DOCX 转 PDF。
 
+> **0.10.0（2026-10-23）：紧凑中文排版与行内格式**：新增 `typography_profile: compact-explainer`、局部强调和 `<small>` 来源注记；修复 Windows 本地化标题样式覆盖、链接后的格式错位及横向节后的页码连续性。已完成 Mac WPS 与 Windows WPS/Word 原生验收，详见 [0.10.0 发布说明](docs/releases/0.10.0.md)。
+
 > cross-platform acceptance: COMPLETED（2026-08-24）。DOCX/PDF 已默认迁移到 M5 长文档质量生命周期；macOS 与 Windows 的三轮原生 WPS、UI、Unicode 代码块和 63 页性能门均已通过。0.8.0 released（2026-08-24）。
 
 > **0.8.1（2026-09-07）**：macOS Word 改用原生空白任务文档启动，首次生成直接复用；只启动所需组件服务，完整回收连接和独立 WPS 宿主。`open_result=True` 可在成功清理后打开最终文件。详见 [0.8.1 验证记录](docs/releases/0.8.1.md)。
@@ -401,6 +403,12 @@ python3 -m venv .venv
 完整测试包含生成、转换、编辑、原子发布、macOS probe、Windows COM 生命周期、截止时间和语义验证回归。macOS JSAPI 固定模板测试还需要运行 `python3 install.py` 安装锁定的运行时资源。
 
 ## 📝 更新日志
+
+### v0.10.0 (2026-10-23)
+- 新增紧凑中文释义 profile：宋体 10.5pt 正文、1.6 倍行距、无首行缩进；默认正式 profile 保持仿宋正文与既有编号。
+- 正文、标题和列表保留局部加粗、斜体、删除线、代码、链接与受限 `<small>` 注记；新增专业 DOCX 样式提取和实际文件验收流程。
+- 修复 Windows WPS/Word 内置标题本地化及插入时覆盖 profile、HYPERLINK 域引起的后续格式错位、横向节后的页码重启和已退出 WPS 进程的清理误报。
+- 本机完整测试 2943 passed / 13 skipped；Windows 完整测试 2937 passed / 47 skipped；两端 Windows 六份样稿完成原生保存重开和 18 页视觉检查，两端正式样稿完成编号编辑。GUI 点击和具体版式观察另列于发布说明。
 
 ### v0.8.1 (2026-09-07)
 - Word 激活不再打开 `wpsDemo.docx`；所有 Writer 路径采用原生空白种子，首次 M5 渲染直接复用任务文档。
