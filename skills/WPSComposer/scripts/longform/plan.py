@@ -6,6 +6,8 @@ manifest into a pure JSON operation plan.  It never reads files or launches WPS.
 
 from __future__ import annotations
 
+from ..inline_format import rich_span_values, span_format
+
 from dataclasses import dataclass, field
 import hashlib
 from types import SimpleNamespace
@@ -178,6 +180,7 @@ def _build_begin(state: _BuilderState, document: StructuredDocument, policy: Lon
                     "fontNameAscii": policy.latin_font,
                     "fontSize": policy.body_size_pt,
                     "lineSpacing": policy.line_spacing,
+                    "lineSpacingRule": "multiple",
                     "align": 3,
                     # Two-character first-line indent, the formal Chinese
                     # document convention the legacy renderer always applied.
@@ -363,7 +366,7 @@ def _render_front_matter(
                 else:
                     state.add(
                         "writer.add_paragraph",
-                        {"text": text, "style": "Body Text"},
+                        {"text": text, "style": "Body Text", **({"spans": rich_span_values(paragraph.spans)} if rich_span_values(paragraph.spans) else {})},
                         node_id=paragraph_node_id,
                     )
     if section_policy.includes_keywords and document.keywords:
@@ -435,6 +438,8 @@ def _render_section(
         elif section.level == 1 and state.active_numbered_h1:
             heading_args["numbering"] = False
             heading_args["sequenceTransparent"] = True
+        if rich_span_values(section.heading_spans):
+            heading_args["spans"] = rich_span_values(section.heading_spans)
         state.add(
             "writer.add_heading",
             heading_args,
@@ -464,7 +469,7 @@ def _render_element(
         else:
             state.add(
                 "writer.add_paragraph",
-                {"text": _span_text(node.spans), "style": "Body Text"},
+                {"text": _span_text(node.spans), "style": "Body Text", **({"spans": rich_span_values(node.spans)} if rich_span_values(node.spans) else {})},
                 node_id=node_id,
             )
     elif isinstance(node, ListBlock):
@@ -488,18 +493,19 @@ def _render_element(
                     list_formatting={
                         "kind": "ordered" if node.ordered else "bullet",
                         "indentPt": 24.0,
+                        **({"style": "Body Text"} if policy.typography_profile == "compact-explainer" or any(rich_span_values(item) for item in node.items) else {}),
                     },
                 )
         elif node.ordered:
             state.add(
                 "writer.add_list",
-                {"items": _list_items(node.items), "ordered": True},
+                {"items": _list_items(node.items), "ordered": True, **({"itemSpans": [rich_span_values(item) or [{"text": _span_text(item)}] for item in node.items]} if policy.typography_profile == "compact-explainer" or any(rich_span_values(item) for item in node.items) else {})},
                 node_id=node_id,
             )
         else:
             state.add(
                 "writer.add_list",
-                {"items": _list_items(node.items), "ordered": False, "glyph": "•"},
+                {"items": _list_items(node.items), "ordered": False, "glyph": "•", **({"itemSpans": [rich_span_values(item) or [{"text": _span_text(item)}] for item in node.items]} if policy.typography_profile == "compact-explainer" or any(rich_span_values(item) for item in node.items) else {})},
                 node_id=node_id,
             )
     elif isinstance(node, CodeBlock):
@@ -555,7 +561,7 @@ def _render_element(
             else:
                 state.add(
                     "writer.add_paragraph",
-                    {"text": paragraph.plain_text, "style": "Body Text"},
+                    {"text": paragraph.plain_text, "style": "Body Text", **({"spans": rich_span_values(paragraph.spans)} if rich_span_values(paragraph.spans) else {})},
                     node_id=paragraph_node_id,
                 )
     elif isinstance(node, PageBreakBlock):
@@ -569,7 +575,7 @@ def _render_element(
             else:
                 state.add(
                     "writer.add_paragraph",
-                    {"text": paragraph.plain_text, "style": "Body Text"},
+                    {"text": paragraph.plain_text, "style": "Body Text", **({"spans": rich_span_values(paragraph.spans)} if rich_span_values(paragraph.spans) else {})},
                     node_id=paragraph_node_id,
                 )
 
@@ -900,11 +906,11 @@ def _render_cross_reference_paragraph(
             continue
         if span.cross_reference is None:
             if span.text:
-                runs.append({"type": "text", "text": span.text})
+                runs.append({"type": "text", "text": span.text, **({"format": span_format(span)} if span_format(span) else {})})
             continue
         if not _is_resolved_reference(span):
             if span.text:
-                runs.append({"type": "text", "text": span.text})
+                runs.append({"type": "text", "text": span.text, **({"format": span_format(span)} if span_format(span) else {})})
             continue
         descriptor = cross_reference_descriptor(span.cross_reference)
         runs.append({

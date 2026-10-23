@@ -8,6 +8,8 @@ bookmark mapping, and any planned degradations.
 
 from __future__ import annotations
 
+from ..inline_format import slice_spans
+
 import copy
 import dataclasses
 import re
@@ -521,6 +523,10 @@ def _apply_heading_numbering(
             allowed = False
 
         if allowed:
+            if section.heading_spans and stripped != section.heading:
+                section.heading_spans = slice_spans(
+                    section.heading_spans, section.heading.rfind(stripped), len(stripped)
+                )
             section.heading = stripped
             section.numbering = numbering_candidate
             section.numbering_scheme = numbering_candidate

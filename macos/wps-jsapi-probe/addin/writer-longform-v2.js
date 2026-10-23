@@ -421,6 +421,50 @@
     setValue(font, "Color", colorFromHex(args.color));
   }
 
+  // Native offsets and JavaScript string lengths both count UTF-16 code units.
+  // Apply only explicitly present character properties after paragraph styles.
+  function applyInlineSpans(document, start, spans) {
+    if (spans === undefined) return;
+    if (!Array.isArray(spans)) throw nativeError("CONFIGURATION_INVALID");
+    spans.forEach(function (span) {
+      if (!span || typeof span.text !== "string" ||
+          (span.role !== undefined && span.role !== "source-note")) {
+        throw nativeError("CONFIGURATION_INVALID");
+      }
+      const end = start + span.text.length;
+      if (end > start) {
+        const range = exactDocumentRange(document, start, end);
+        const font = range.Font;
+        if (!font) throw nativeError("CAPABILITY_MISMATCH");
+        if (span.link !== undefined && span.link !== null) {
+          if (!document.Hyperlinks || typeof document.Hyperlinks.Add !== "function") {
+            throw nativeError("CAPABILITY_MISMATCH");
+          }
+          document.Hyperlinks.Add(range, span.link, "", span.linkTitle || "");
+        }
+        applyFont(font, span);
+        setValue(font, "StrikeThrough", span.strikethrough === undefined ? undefined : (span.strikethrough ? -1 : 0));
+        if (span.code === true && span.role !== "source-note") {
+          font.Name = "Consolas";
+          font.NameAscii = "Consolas";
+          font.NameOther = "Consolas";
+        }
+        if (span.role === "source-note") {
+          font.Size = 10;
+          font.Color = colorFromHex("#555555");
+          font.Bold = 0;
+        }
+      }
+      start = end;
+    });
+  }
+
+  function applyTextRunFormats(document, runs) {
+    runs.forEach(function (entry) {
+      applyInlineSpans(document, entry.start, [Object.assign({text: entry.text}, entry.format)]);
+    });
+  }
+
   function applyParagraphFormat(format, args) {
     if (!format) {
       return;
@@ -433,7 +477,7 @@
     setValue(format, "FirstLineIndent", args.indentFirst);
     setValue(format, "LeftIndent", args.leftIndent);
     setValue(format, "RightIndent", args.rightIndent);
-    setValue(format, "LineSpacing", args.lineSpacing);
+    setValue(format, "LineSpacing", args.lineSpacingRule === "multiple" && args.lineSpacing !== undefined ? args.lineSpacing * 12 : args.lineSpacing);
     if (args.lineSpacingRule !== undefined) {
       const rules = { single: 0, one_and_half: 1, double: 2, at_least: 3, exact: 4, multiple: 5 };
       setValue(format, "LineSpacingRule", hasOwn(rules, args.lineSpacingRule) ? rules[args.lineSpacingRule] : args.lineSpacingRule);
@@ -512,7 +556,8 @@
   }
 
   function addParagraph(document, args) {
-    insertText(document, args.text, args.style, args);
+    const inserted = insertText(document, args.text, args.style, args);
+    applyInlineSpans(document, inserted.start, args.spans);
   }
 
   function addHeading(document, args) {
@@ -615,6 +660,7 @@
         inserted.range.ParagraphFormat.KeepWithNext = -1;
       }
       document._wpscLastHeadingStart = safeNumber(inserted.range && inserted.range.Start, -1);
+      applyInlineSpans(document, inserted.start, args.spans);
       persistHeadingBookmark(inserted.range);
       return;
     }
@@ -632,6 +678,7 @@
         throw nativeError("EXECUTION_ABORTED");
       }
       document._wpscLastHeadingStart = safeNumber(inserted.range && inserted.range.Start, -1);
+      applyInlineSpans(document, inserted.start, args.spans);
       persistHeadingBookmark(inserted.range);
     } catch (error) {
       throw nativeError("EXECUTION_ABORTED");
@@ -647,7 +694,8 @@
         leftIndent: args.indent === undefined ? 24 : args.indent,
         indentFirst: -(args.indent === undefined ? 24 : args.indent)
       };
-      insertText(document, prefix + item, "List Paragraph", formatting);
+      const inserted = insertText(document, prefix + item, args.itemSpans === undefined ? "List Paragraph" : "Body Text", formatting);
+      applyInlineSpans(document, inserted.start + prefix.length, args.itemSpans && args.itemSpans[index]);
     });
   }
 
@@ -2651,9 +2699,12 @@
   function addCitationParagraph(document, args, resources, context) {
     void resources;
     const paragraphStart = currentPosition(document);
+    const textFormats = [];
     (args.runs || []).forEach(function (run) {
       if (run.type === "text") {
+        const start = currentPosition(document);
         insertInlineText(document, run.text);
+        if (run.format) textFormats.push({start: start, text: run.text, format: run.format});
       } else if (run.type === "citation") {
         insertInlineText(document, run.fallbackText);
         context.childResults.push({nodeId: run.nodeId, status: "applied"});
@@ -2671,17 +2722,23 @@
         throw nativeError("CAPABILITY_MISMATCH");
       }
     });
+    const body = document.Range(paragraphStart, currentPosition(document));
+    const bodyStyle = getStyle(document, "Body Text");
+    if (bodyStyle) body.Style = args.listFormatting ? getStyle(document, args.listFormatting.style || "List Paragraph") : bodyStyle;
     if (args.listFormatting) {
-      const paragraph = document.Range(paragraphStart, currentPosition(document));
+      const paragraph = body;
       const format = paragraph && paragraph.ParagraphFormat;
       if (!format) throw nativeError("CAPABILITY_MISMATCH");
       const indent = safeNumber(args.listFormatting.indentPt, 24);
       format.LeftIndent = indent;
       format.FirstLineIndent = -indent;
-      format.SpaceBefore = 0;
-      format.SpaceAfter = 3;
+      if (!args.listFormatting.style) {
+        format.SpaceBefore = 0;
+        format.SpaceAfter = 3;
+      }
     }
     insertInlineText(document, "\r");
+    applyTextRunFormats(document, textFormats);
   }
 
   function addBibliographyNative(document, args) {
@@ -2719,10 +2776,13 @@
   function addCrossReferenceParagraph(document, args, resources, context) {
     void resources;
     const paragraphStart = currentPosition(document);
+    const textFormats = [];
     let degraded = false;
     (args.runs || []).forEach(function (run) {
       if (run.type === "text") {
+        const start = currentPosition(document);
         insertInlineText(document, run.text);
+        if (run.format) textFormats.push({start: start, text: run.text, format: run.format});
         return;
       }
       insertInlineText(document, run.prefix);
@@ -2741,23 +2801,27 @@
       }
       if (run.suffix) insertInlineText(document, run.suffix);
     });
+    const body = document.Range(paragraphStart, currentPosition(document));
+    const bodyStyle = getStyle(document, "Body Text");
+    if (bodyStyle) body.Style = args.listFormatting ? getStyle(document, args.listFormatting.style || "List Paragraph") : bodyStyle;
     if (args.listFormatting) {
-      const paragraph = document.Range(paragraphStart, currentPosition(document));
-      const style = getStyle(document, "List Paragraph");
-      if (style) paragraph.Style = style;
+      const paragraph = body;
       const format = paragraph.ParagraphFormat;
       if (format) {
         const indent = safeNumber(args.listFormatting.indentPt, 24);
         format.LeftIndent = indent;
         format.FirstLineIndent = -indent;
-        format.SpaceBefore = 0;
-        format.SpaceAfter = 3;
+        if (!args.listFormatting.style) {
+          format.SpaceBefore = 0;
+          format.SpaceAfter = 3;
+        }
         if (format.TabStops && typeof format.TabStops.Add === "function") {
           format.TabStops.Add(indent);
         }
       }
     }
     insertInlineText(document, "\r");
+    applyTextRunFormats(document, textFormats);
     if (degraded) appendIssueOnce(context.issues, {
       code: "CROSS_REFERENCE_FAILED", message: "Cross-reference used inline fallback",
       placement: "inline", nodeId: context.ownerNodeId
@@ -2766,9 +2830,12 @@
 
   function addCrossReferenceFallback(document, args, context) {
     const paragraphStart = currentPosition(document);
+    const textFormats = [];
     (args.runs || []).forEach(function (run) {
       if (run.type === "text") {
+        const start = currentPosition(document);
         insertInlineText(document, safeString(run.text));
+        if (run.format) textFormats.push({start: start, text: safeString(run.text), format: run.format});
         return;
       }
       if (run.type === "citation") {
@@ -2784,18 +2851,24 @@
       addLiteralInlineDegradation(document, safeString(run.fallbackText));
       insertInlineText(document, safeString(run.suffix));
     });
+    const body = document.Range(paragraphStart, currentPosition(document));
+    const bodyStyle = getStyle(document, "Body Text");
+    if (bodyStyle) body.Style = args.listFormatting ? getStyle(document, args.listFormatting.style || "List Paragraph") : bodyStyle;
     if (args.listFormatting) {
-      const paragraph = document.Range(paragraphStart, currentPosition(document));
+      const paragraph = body;
       const format = paragraph && paragraph.ParagraphFormat;
       if (format) {
         const indent = safeNumber(args.listFormatting.indentPt, 24);
         format.LeftIndent = indent;
         format.FirstLineIndent = -indent;
-        format.SpaceBefore = 0;
-        format.SpaceAfter = 3;
+        if (!args.listFormatting.style) {
+          format.SpaceBefore = 0;
+          format.SpaceAfter = 3;
+        }
       }
     }
     insertInlineText(document, "\r");
+    applyTextRunFormats(document, textFormats);
   }
 
   function insertCaptionIndexNative(document, args, resources, context) {
@@ -4548,6 +4621,12 @@
     patchNotices: patchNotices,
     OPERATIONS: Object.keys(OPERATIONS),
     __test: Object.freeze({
+      applyInlineSpans: applyInlineSpans,
+      applyParagraphFormat: applyParagraphFormat,
+      addParagraph: addParagraph,
+      addList: addList,
+      addHeadingNative: addHeadingNative,
+      addCrossReferenceFallback: addCrossReferenceFallback,
       addNativeNumberShell: addNativeNumberShell,
       createFigureColumns: createFigureColumns,
       addCaptionedFigureNative: addCaptionedFigureNative,

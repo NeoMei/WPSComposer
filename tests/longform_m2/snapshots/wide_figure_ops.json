@@ -156,9 +156,9 @@
     "op": "writer.configure_section",
     "args": {
       "role": "body",
-      "pageNumberFormat": "arabic",
-      "restartPageNumbering": true,
-      "startPageNumber": 1,
+      "pageNumberFormat": "continue",
+      "restartPageNumbering": false,
+      "startPageNumber": null,
       "headerText": "宽表技术文档",
       "footerText": "",
       "linkToPreviousHeader": true,

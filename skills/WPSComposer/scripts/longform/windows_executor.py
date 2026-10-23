@@ -929,11 +929,16 @@ class WindowsLongformExecutor(LongformExecutor):
                 heading_args["sequence_transparent"] = True
             if args.get("bookmarkName"):
                 heading_args["bookmark_name"] = args["bookmarkName"]
+            heading_start = composer._native_position() if args.get("spans") else None
             composer.add_heading_level_native(**heading_args)
+            if args.get("spans"):
+                composer.apply_inline_spans(heading_start, args["spans"])
             return
 
         if name == "writer.add_paragraph":
-            if args.get("style"):
+            if args.get("spans"):
+                composer.add_inline_paragraph(args["text"], args["spans"], args.get("style", "Body Text"))
+            elif args.get("style"):
                 composer.add_styled_paragraph(
                     args.get("text", ""), str(args["style"])
                 )
@@ -1066,7 +1071,9 @@ class WindowsLongformExecutor(LongformExecutor):
 
         if name == "writer.add_list":
             items = args.get("items", [])
-            if args.get("ordered"):
+            if args.get("itemSpans"):
+                composer.add_inline_list(items, args["itemSpans"], ordered=args.get("ordered", False), glyph=args.get("glyph", "•"), indent=args.get("indent", 24))
+            elif args.get("ordered"):
                 composer.add_numbered_list(items)
             else:
                 composer.add_bullet_list(items, glyph=args.get("glyph", "•"))

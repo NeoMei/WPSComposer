@@ -423,6 +423,46 @@ class WriterComposer(BaseComposer):
         except Exception:
             pass
 
+    def apply_inline_spans(self, start, spans):
+        """Apply bounded character formatting to inserted ranges, never the cursor."""
+        from .inline_format import utf16_length
+        offset = int(start)
+        for span in spans:
+            end = offset + utf16_length(span['text'])
+            values = {key: value for key, value in span.items() if key != 'text'}
+            if values and end > offset:
+                target = self._doc.Range(offset, end)
+                font = target.Font
+                if values.get('link'):
+                    self._doc.Hyperlinks.Add(Anchor=target, Address=values['link'], ScreenTip=values.get('linkTitle') or '')
+                for key, attribute in (('bold', 'Bold'), ('italic', 'Italic'), ('strikethrough', 'StrikeThrough')):
+                    if key in values:
+                        setattr(font, attribute, values[key])
+                if values.get('code') and values.get('role') != 'source-note':
+                    self._set_font_family(font, 'Consolas', 'Consolas')
+                if values.get('role') == 'source-note':
+                    font.Size = 10
+                    font.Color = hex_to_rgb_long('#555555')
+                    font.Bold = False
+            offset = end
+
+    def add_inline_paragraph(self, text, spans, style_name='Body Text'):
+        start = self._native_position()
+        self.add_styled_paragraph(text, style_name)
+        self.apply_inline_spans(start, spans)
+
+    def add_inline_list(self, items, item_spans, ordered=False, glyph='•', indent=24):
+        from .inline_format import utf16_length
+        for index, (text, spans) in enumerate(zip(items, item_spans), 1):
+            prefix = f'{index}.\t' if ordered else glyph + '\t'
+            start = self._native_position()
+            self.add_styled_paragraph(prefix + text, 'Body Text')
+            paragraph = self._doc.Range(start, self._native_position())
+            paragraph.ParagraphFormat.LeftIndent = indent
+            paragraph.ParagraphFormat.FirstLineIndent = -indent
+            paragraph.ParagraphFormat.TabStops.Add(indent)
+            self.apply_inline_spans(start + utf16_length(prefix), spans)
+
     def add_styled_paragraph(self, text, style_name):
         """Write a paragraph using a named style."""
         s = self.selection
@@ -2415,7 +2455,7 @@ class WriterComposer(BaseComposer):
             indent = float(listFormatting["indentPt"])
             self._reset_selection_to_normal()
             try:
-                self.selection.Style = self._doc.Styles("List Paragraph")
+                self.selection.Style = self._doc.Styles(listFormatting.get("style", "List Paragraph"))
             except Exception:
                 pass
             paragraph_format = self.selection.ParagraphFormat
@@ -2428,12 +2468,27 @@ class WriterComposer(BaseComposer):
             self._set_line_spacing(paragraph_format, rule="one_and_half")
             paragraph_format.SpaceBefore = 0
             paragraph_format.SpaceAfter = 3
+        else:
+            self._reset_selection_to_normal()
+            if hasattr(self._doc, "Styles"):
+                self.selection.Style = self._doc.Styles("Body Text")
+        # Establish paragraph layout before touching individual character ranges.
+        if listFormatting is not None and listFormatting.get("style") == "Body Text":
+            paragraph_format = self.selection.ParagraphFormat
+            body = getattr(self._doc.Styles("Body Text"), "ParagraphFormat", None)
+            if body is not None:
+                for key in ("LineSpacingRule", "LineSpacing", "SpaceBefore", "SpaceAfter"):
+                    setattr(paragraph_format, key, getattr(body, key))
+        formatted = []
         degraded = False
         planned_issues = []
         for run in runs:
             run_type = run["type"]
             if run_type == "text":
+                start = self._native_position()
                 self.selection.TypeText(run["text"])
+                if run.get("format"):
+                    formatted.append((start, {"text": run["text"], **run["format"]}))
                 continue
             if run_type == "citation":
                 self.selection.TypeText(run["fallbackText"])
@@ -2465,6 +2520,8 @@ class WriterComposer(BaseComposer):
             if run["suffix"]:
                 self.selection.TypeText(run["suffix"])
         self.selection.TypeParagraph()
+        for start, span in formatted:
+            self.apply_inline_spans(start, [span])
         if listFormatting is not None:
             self._reset_selection_to_normal()
         issues = list(planned_issues)
