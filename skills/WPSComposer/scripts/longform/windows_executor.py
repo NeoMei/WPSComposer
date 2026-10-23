@@ -936,27 +936,28 @@ class WindowsLongformExecutor(LongformExecutor):
             return
 
         if name == "writer.add_paragraph":
+            key_map = {
+                "size": "size",
+                "bold": "bold",
+                "italic": "italic",
+                "color": "color",
+                "align": "align",
+                "indentFirst": "indent_first",
+                "lineSpacing": "line_spacing",
+                "lineSpacingRule": "line_spacing_rule",
+                "spaceBefore": "space_before",
+                "spaceAfter": "space_after",
+                "fontName": "font_name",
+                "fontNameAscii": "font_name_ascii",
+            }
+            explicit_format = {target: args[source] for source, target in key_map.items() if source in args}
             if args.get("spans"):
-                composer.add_inline_paragraph(args["text"], args["spans"], args.get("style", "Body Text"))
+                composer.add_inline_paragraph(args["text"], args["spans"], args.get("style", "Body Text"), **explicit_format)
             elif args.get("style"):
                 composer.add_styled_paragraph(
                     args.get("text", ""), str(args["style"])
                 )
             else:
-                key_map = {
-                    "size": "size",
-                    "bold": "bold",
-                    "italic": "italic",
-                    "color": "color",
-                    "align": "align",
-                    "indentFirst": "indent_first",
-                    "lineSpacing": "line_spacing",
-                    "lineSpacingRule": "line_spacing_rule",
-                    "spaceBefore": "space_before",
-                    "spaceAfter": "space_after",
-                    "fontName": "font_name",
-                    "fontNameAscii": "font_name_ascii",
-                }
                 paragraph_args = {"text": args.get("text", "")}
                 paragraph_args.update(
                     {

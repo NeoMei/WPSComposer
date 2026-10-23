@@ -13,7 +13,8 @@ function fixture() {
 }
 const doc = fixture();
 api.applyInlineSpans(doc, 7, [{text:'中😀', bold:true}, {text:'注', role:'source-note'}, {text:'x', code:true, italic:false, strikethrough:true, link:'https://example.test', linkTitle:'tip'}, {text:'plain'}]);
-assert.deepEqual(doc.ranges.map(r=>[r.Start,r.End]), [[7,10],[10,11],[11,12],[12,17]]);
+assert.deepEqual(doc.ranges.slice().sort((a,b)=>a.Start-b.Start).map(r=>[r.Start,r.End]), [[7,10],[10,11],[11,12],[12,17]]);
+doc.ranges.sort((a,b)=>a.Start-b.Start);
 assert.equal(doc.ranges[0].Font.Bold,-1);
 assert.deepEqual(doc.ranges[1].Font,{Size:10,Color:0x555555,Bold:0});
 assert.equal(doc.ranges[2].Font.StrikeThrough,-1);
@@ -128,4 +129,33 @@ for(const method of ['addCitationParagraph','addCrossReferenceParagraph','addCro
     return r;
   };
   api[method](noteDoc,{runs:[{type:'text',text:'normal'},{type:'text',text:'note',format:{role:'source-note'}}]}, {}, {childResults:[],issues:[]});
+}
+const mutated=fixture(), mutations=[];
+const rangeMutate=mutated.Range;
+mutated.Range=function(start,end) {mutations.push(['range',start,end]);return rangeMutate(start,end);};
+const linkResult={Font:{}};
+mutated.Hyperlinks.Add=function(range) {mutations.push(['link',range.Start]); return {Range:linkResult};};
+api.applyInlineSpans(mutated,0,[{text:'link',link:'https://example.com',bold:true},{text:'bold',bold:true},{text:'note',role:'source-note'}]);
+assert.deepEqual(mutations.slice(0,3),[['range',8,12],['range',4,8],['range',0,4]]);
+assert.equal(linkResult.Font.Bold,-1);
+// Simulate the host expanding HYPERLINK instructions into native coordinates.
+for (const mixed of [false,true]) {
+  const shifting=writingFixture(), original=shifting.Range, styled=[];
+  shifting.Range=function(start,end) {
+    const r=original(start,end);
+    r.Font=new Proxy({}, {set(target,key,value) {
+      if(key==='Bold'&&value===-1 || key==='Size'&&value===10) styled.push(shifting.text.slice(start,end));
+      target[key]=value;return true;
+    }});
+    return r;
+  };
+  shifting.Hyperlinks.Add=function(range) {
+    shifting.text=shifting.text.slice(0,range.Start)+'HYPERLINK instruction '+shifting.text.slice(range.Start);
+    shifting.Content.End=shifting.text.length+1;
+    return {Range:{Font:{}}};
+  };
+  const spans=[{text:'link',link:'https://example.com'},{text:'bold',bold:true},{text:'note',role:'source-note'}];
+  if(mixed) api.addCitationParagraph(shifting,{runs:spans.map(s=>({type:'text',text:s.text,format:Object.fromEntries(Object.entries(s).filter(([k])=>k!=='text'))}))},{},{issues:[],childResults:[]});
+  else api.addParagraph(shifting,{text:'linkboldnote',style:'Body Text',spans});
+  assert.deepEqual(styled,['note','bold']);
 }

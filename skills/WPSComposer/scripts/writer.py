@@ -427,14 +427,19 @@ class WriterComposer(BaseComposer):
         """Apply bounded character formatting to inserted ranges, never the cursor."""
         from .inline_format import utf16_length
         offset = int(start)
+        positioned = []
         for span in spans:
             end = offset + utf16_length(span['text'])
+            positioned.append((offset, end, span))
+            offset = end
+        for offset, end, span in reversed(positioned):
             values = {key: value for key, value in span.items() if key != 'text'}
             if values and end > offset:
                 target = self._doc.Range(offset, end)
-                font = target.Font
                 if values.get('link'):
-                    self._doc.Hyperlinks.Add(Anchor=target, Address=values['link'], ScreenTip=values.get('linkTitle') or '')
+                    hyperlink = self._doc.Hyperlinks.Add(Anchor=target, Address=values['link'], ScreenTip=values.get('linkTitle') or '')
+                    target = getattr(hyperlink, 'Range', None) or target
+                font = target.Font
                 for key, attribute in (('bold', 'Bold'), ('italic', 'Italic'), ('strikethrough', 'StrikeThrough')):
                     if key in values:
                         setattr(font, attribute, values[key])
@@ -446,9 +451,27 @@ class WriterComposer(BaseComposer):
                     font.Bold = False
             offset = end
 
-    def add_inline_paragraph(self, text, spans, style_name='Body Text'):
+    def add_inline_paragraph(self, text, spans, style_name='Body Text', **formatting):
         start = self._native_position()
         self.add_styled_paragraph(text, style_name)
+        if formatting:
+            from .inline_format import utf16_length
+            paragraph = self._doc.Range(start, start + utf16_length(text))
+            font, pf = paragraph.Font, paragraph.ParagraphFormat
+            if formatting.get('font_name') is not None:
+                self._set_font_family(font, formatting['font_name'], formatting.get('font_name_ascii'))
+            elif formatting.get('font_name_ascii') is not None:
+                font.NameAscii = formatting['font_name_ascii']
+            for key, attr in (('size','Size'),('bold','Bold'),('italic','Italic')):
+                if key in formatting:
+                    setattr(font, attr, formatting[key])
+            if 'color' in formatting:
+                font.Color = hex_to_rgb_long(formatting['color'])
+            for key, attr in (('align','Alignment'),('indent_first','FirstLineIndent'),('space_before','SpaceBefore'),('space_after','SpaceAfter')):
+                if key in formatting:
+                    setattr(pf, attr, formatting[key])
+            if 'line_spacing' in formatting or 'line_spacing_rule' in formatting:
+                self._set_line_spacing(pf, formatting.get('line_spacing'), formatting.get('line_spacing_rule'))
         self.apply_inline_spans(start, spans)
 
     def add_inline_list(self, items, item_spans, ordered=False, glyph='•', indent=24):
@@ -2520,7 +2543,7 @@ class WriterComposer(BaseComposer):
             if run["suffix"]:
                 self.selection.TypeText(run["suffix"])
         self.selection.TypeParagraph()
-        for start, span in formatted:
+        for start, span in reversed(formatted):
             self.apply_inline_spans(start, [span])
         if listFormatting is not None:
             self._reset_selection_to_normal()

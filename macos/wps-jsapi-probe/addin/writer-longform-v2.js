@@ -426,22 +426,30 @@
   function applyInlineSpans(document, start, spans) {
     if (spans === undefined) return;
     if (!Array.isArray(spans)) throw nativeError("CONFIGURATION_INVALID");
+    const positioned = [];
     spans.forEach(function (span) {
+      positioned.push({start: start, span: span});
+      start += typeof span.text === "string" ? span.text.length : 0;
+    });
+    positioned.reverse().forEach(function (entry) {
+      const span = entry.span;
+      let start = entry.start;
       if (!span || typeof span.text !== "string" ||
           (span.role !== undefined && span.role !== "source-note")) {
         throw nativeError("CONFIGURATION_INVALID");
       }
       const end = start + span.text.length;
       if (end > start) {
-        const range = exactDocumentRange(document, start, end);
-        const font = range.Font;
-        if (!font) throw nativeError("CAPABILITY_MISMATCH");
+        let range = exactDocumentRange(document, start, end);
         if (span.link !== undefined && span.link !== null) {
           if (!document.Hyperlinks || typeof document.Hyperlinks.Add !== "function") {
             throw nativeError("CAPABILITY_MISMATCH");
           }
-          document.Hyperlinks.Add(range, span.link, "", span.linkTitle || "");
+          const hyperlink = document.Hyperlinks.Add(range, span.link, "", span.linkTitle || "");
+          if (hyperlink && hyperlink.Range) range = hyperlink.Range;
         }
+        const font = range.Font;
+        if (!font) throw nativeError("CAPABILITY_MISMATCH");
         applyFont(font, span);
         setValue(font, "StrikeThrough", span.strikethrough === undefined ? undefined : (span.strikethrough ? -1 : 0));
         if (span.code === true && span.role !== "source-note") {
@@ -460,7 +468,7 @@
   }
 
   function applyTextRunFormats(document, runs) {
-    runs.forEach(function (entry) {
+    runs.slice().reverse().forEach(function (entry) {
       applyInlineSpans(document, entry.start, [Object.assign({text: entry.text}, entry.format)]);
     });
   }

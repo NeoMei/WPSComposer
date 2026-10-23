@@ -197,13 +197,18 @@ if fieldsStable is false then error "Native Word fields did not converge"
 
 def _inline_spans(spans, *, offset=0, capture_start=True):
     lines = ['set inlineStart to start of content of r'] if capture_start else []
+    positioned = []
     for span in spans:
         end = offset + utf16_length(span['text'])
+        positioned.append((offset, end, span))
+        offset = end
+    for offset, end, span in reversed(positioned):
         values = {key: value for key, value in span.items() if key != 'text'}
         if values and end > offset:
             lines.append(f'set inlineRange to create range ownedDoc start (inlineStart + {offset}) end (inlineStart + {end})')
             if values.get('link'):
-                lines.append(f'make new hyperlink object at inlineRange with properties {{hyperlink address:{apple_string(values["link"])}, screen tip:{apple_string(values.get("linkTitle") or "")}, text to display:{apple_string(span["text"])}}}')
+                lines.append(f'set inlineLink to make new hyperlink object at inlineRange with properties {{hyperlink address:{apple_string(values["link"])}, screen tip:{apple_string(values.get("linkTitle") or "")}, text to display:{apple_string(span["text"])}}}')
+                lines.append('set inlineRange to text object of inlineLink')
             lines += _format('inlineRange', values)
             if 'strikethrough' in values:
                 lines.append(f'set strike through of font object of inlineRange to {_bool(values["strikethrough"])}')
@@ -510,7 +515,7 @@ def compile_plan(plan: GenerationPlan, resources: Mapping[str, Path], target: Pa
                         lines.append(f'set {handle} to r')
                         formatted_runs.append((handle, {'text': text, **run['format']}))
             lines += ['set r to my appendText(ownedDoc, return)', 'set nodeEnd to (end of content of text object of ownedDoc) - 1', 'set r to create range ownedDoc start nodeStart end nodeEnd', 'set style of r to style body text']
-            for handle, span in formatted_runs:
+            for handle, span in reversed(formatted_runs):
                 lines += [f'set r to {handle}'] + _inline_spans([span])
         elif op == 'insert_toc':
             lines += [f'set r to my appendText(ownedDoc, {apple_string(a["title"])} & return)', 'set style of r to style toc heading', 'set p to (end of content of text object of ownedDoc) - 1', 'set r to create range ownedDoc start p end p', f'create new field text range r field type field toc field text {apple_string(chr(92)+"o " + chr(34) + "1-" + str(toc_levels) + chr(34) + " " + chr(92)+"h " + chr(92)+"z " + chr(92)+"u")} preserve formatting true', 'set r to my appendText(ownedDoc, return)']

@@ -89,7 +89,7 @@ def test_com_range_formats_inherit_and_use_utf16_without_leaking():
     writer = object.__new__(WriterComposer)
     writer._doc = _Doc()
     writer.apply_inline_spans(7, [{'text':'😀','bold':True}, {'text':'note','role':'source-note'}, {'text':'end'}, {'text':'link','link':'https://example.com'}])
-    a,b,link = writer._doc.ranges
+    a,b,link = sorted(writer._doc.ranges, key=lambda r:r.Start)
     assert (a.Start,a.End,a.Font.Bold) == (7,9,True)
     assert (b.Start,b.End,b.Font.Size,b.Font.Color,b.Font.Bold,b.Font.Name) == (9,13,10,0x555555,False,'宋体')
     assert (link.Start,link.End) == (16,20)
@@ -185,10 +185,10 @@ def test_com_mixed_citation_formats_after_insert_and_inherits_profile():
     writer._reset_selection_to_normal=lambda:None
     writer.add_citation_paragraph(runs=[{'type':'text','text':'😀','format':{'bold':True}},{'type':'citation','fallbackText':'[1]'}, {'type':'text','text':'note','format':{'role':'source-note'}}, {'type':'text','text':'normal'}], listFormatting={'kind':'bullet','indentPt':24.0,'style':'Body Text'})
     assert selection.pos == 16
-    assert [(r.Start,r.End) for r in doc.ranges] == [(0,2),(5,9)]
+    assert [(r.Start,r.End) for r in doc.ranges] == [(5,9),(0,2)]
     assert selection.ParagraphFormat.LineSpacing == 19.2
     assert selection.ParagraphFormat.SpaceAfter == 2.25
-    assert doc.ranges[1].Font.Size == 10
+    assert doc.ranges[0].Font.Size == 10
 
 
 def test_heading_prefix_slicing_does_not_count_trimmed_suffix_as_prefix():
@@ -207,3 +207,63 @@ def test_repeated_heading_prefix_text_keeps_visible_span():
     assert heading.args['text']=='01'
     assert [s['text'] for s in heading.args['spans']]==['01']
     assert heading.args['spans'][0]['role']=='source-note'
+
+
+def test_windows_rich_paragraph_preserves_explicit_base_format_before_spans():
+    from types import SimpleNamespace
+    from skills.WPSComposer.scripts.writer import WriterComposer
+    writer=object.__new__(WriterComposer)
+    writer._doc=_Doc()
+    writer._native_position=lambda:0
+    writer.add_styled_paragraph=lambda text,style:None
+    paragraph=_Range(0,5)
+    paragraph.ParagraphFormat=SimpleNamespace()
+    writer._doc.Range=lambda start,end:paragraph
+    writer._set_line_spacing=lambda pf,spacing,rule: setattr(pf,'LineSpacing',(spacing,rule))
+    writer._set_font_family=lambda font,cjk,ascii: (setattr(font,'Name',cjk),setattr(font,'NameAscii',ascii))
+    overlays=[]
+    writer.apply_inline_spans=lambda start,spans:overlays.append((paragraph.Font.Size,paragraph.ParagraphFormat.Alignment))
+    writer.add_inline_paragraph('hello',[{'text':'hello','italic':True}], 'Body Text', size=18,bold=True,italic=False,color='#123456',align=2,indent_first=9,line_spacing=1.8,line_spacing_rule='multiple',space_before=4,space_after=7,font_name='宋体',font_name_ascii='Arial')
+    assert (paragraph.Font.Size,paragraph.Font.Bold,paragraph.Font.Italic,paragraph.Font.Color)==(18,True,False,0x563412)
+    assert (paragraph.Font.Name,paragraph.Font.NameAscii)==('宋体','Arial')
+    assert (paragraph.ParagraphFormat.Alignment,paragraph.ParagraphFormat.FirstLineIndent,paragraph.ParagraphFormat.SpaceBefore,paragraph.ParagraphFormat.SpaceAfter,paragraph.ParagraphFormat.LineSpacing)==(2,9,4,7,(1.8,'multiple'))
+    assert overlays==[(18,2)]
+
+
+def test_com_hyperlink_mutation_applies_later_spans_first_and_styles_result():
+    from skills.WPSComposer.scripts.writer import WriterComposer
+    writer=object.__new__(WriterComposer)
+    doc=_Doc()
+    writer._doc=doc
+    events=[]
+    result=_Range(20,24)
+    def add(**kw):
+        events.append(('link',kw['Anchor'].Start))
+        return type('Link',(),{'Range':result})()
+    doc.Hyperlinks.Add=add
+    native_range=doc.Range
+    def range_at(start,end):
+        events.append(('range',start,end))
+        return native_range(start,end)
+    doc.Range=range_at
+    writer.apply_inline_spans(0,[{'text':'link','link':'https://example.com','bold':True},{'text':'bold','bold':True},{'text':'note','role':'source-note'}])
+    assert events[:3]==[('range',8,12),('range',4,8),('range',0,4)]
+    assert result.Font.Bold is True
+
+
+def test_windows_executor_forwards_closed_paragraph_format_with_spans(tmp_path):
+    from types import SimpleNamespace
+    from skills.WPSComposer.scripts.longform.windows_executor import WindowsLongformExecutor
+    from skills.WPSComposer.scripts.generation_plan import GenerationOperation
+    calls=[]
+    composer=SimpleNamespace(add_inline_paragraph=lambda *args,**kw:calls.append((args,kw)))
+    executor=WindowsLongformExecutor(staging_dir=str(tmp_path))
+    executor._dispatch_one(composer,GenerationOperation('writer.add_paragraph',{'text':'x','spans':[{'text':'x','bold':True}],'size':18,'fontName':'宋体','bold':False,'italic':True,'color':'#123456','align':2,'indentFirst':9,'lineSpacing':1.8,'lineSpacingRule':'multiple','spaceBefore':4,'spaceAfter':7}))
+    assert calls[0][1]=={'size':18,'font_name':'宋体','bold':False,'italic':True,'color':'#123456','align':2,'indent_first':9,'line_spacing':1.8,'line_spacing_rule':'multiple','space_before':4,'space_after':7}
+
+
+def test_word_hyperlinks_format_right_to_left_and_reacquire_visible_result():
+    from skills.WPSComposer.scripts.msoffice.macos_script import _inline_spans
+    script='\n'.join(_inline_spans([{'text':'link','link':'https://example.com','bold':True},{'text':'bold','bold':True},{'text':'note','role':'source-note'}]))
+    assert script.index('start (inlineStart + 8)') < script.index('start (inlineStart + 4)') < script.index('start (inlineStart + 0)')
+    assert script.index('set inlineRange to text object of inlineLink') < script.rindex('set bold of font object of inlineRange to true')
