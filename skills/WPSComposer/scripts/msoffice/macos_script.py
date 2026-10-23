@@ -243,7 +243,7 @@ def _caption(args, *, before):
 
 _ALLOWED_ARGS = {
  'reset': set(),
- 'configure_page': {'marginTop','marginBottom','marginLeft','marginRight'},
+ 'configure_page': {'marginTop','marginBottom','marginLeft','marginRight','landscape','pageWidth','pageHeight'},
  'ensure_styles': {'styles'},
  'configure_front_matter': {'title','shortTitle','author','date','header','titlePage'},
  'configure_toc_styles': {'tocTitle','levels','includeFigureIndex','includeTableIndex','figureIndexTitle','tableIndexTitle','minFontSizePt','minSpaceBeforePt','minSpaceAfterPt'},
@@ -352,9 +352,11 @@ def compile_plan(plan: GenerationPlan, resources: Mapping[str, Path], target: Pa
         if is_content:
             lines.append('set nodeStart to (end of content of text object of ownedDoc) - 1')
         if op == 'configure_page':
+            orientation = 'landscape' if a.get('landscape', False) else 'portrait'
+            lines.append(f'set orientation of page setup of ownedDoc to orient {orientation}')
             for key, prop in [('marginTop','top margin'), ('marginBottom','bottom margin'), ('marginLeft','left margin'), ('marginRight','right margin')]:
                 lines.append(f'set {prop} of page setup of ownedDoc to {_num(a[key])}')
-            lines += ['set page width of page setup of ownedDoc to 595.28', 'set page height of page setup of ownedDoc to 841.89']
+            lines += [f'set page width of page setup of ownedDoc to {_num(a.get("pageWidth", 595.28))}', f'set page height of page setup of ownedDoc to {_num(a.get("pageHeight", 841.89))}']
         elif op == 'ensure_styles':
             for style in a['styles']:
                 lines.append(f'set ownStyle to Word style ({_style(style["name"])}) of ownedDoc')

@@ -51,15 +51,6 @@ _RESOURCE_MANIFEST_VERSION = 1
 
 _MM_TO_PT = 2.834645669
 
-# Heading typography restored to the formal Chinese document convention
-# (reference_styles.HEADING_STYLE_MAP): per-level sizes instead of a single
-# sliding base, H1 centred, all levels bold with breathing room and
-# keep-with-next so headings never strand at a page bottom.
-_HEADING_LEVEL_SIZE_PT = {1: 16, 2: 15, 3: 15, 4: 14, 5: 14, 6: 12}
-_HEADING_SPACE_BEFORE_PT = {1: 16, 2: 14, 3: 12, 4: 10, 5: 8, 6: 6}
-_HEADING_SPACE_AFTER_PT = {1: 5, 2: 5, 3: 5, 4: 5, 5: 5, 6: 5}
-_TITLE_SIZE_PT = 22
-
 def _mm_to_pt(mm: float) -> float:
     return round(mm * _MM_TO_PT, 2)
 
@@ -167,6 +158,9 @@ def _build_begin(state: _BuilderState, document: StructuredDocument, policy: Lon
     state.add(
         "writer.configure_page",
         {
+            "landscape": False,
+            "pageWidth": 595.28,
+            "pageHeight": 841.89,
             "marginTop": _mm_to_pt(policy.page_margins["top_mm"]),
             "marginBottom": _mm_to_pt(policy.page_margins["bottom_mm"]),
             "marginLeft": _mm_to_pt(policy.page_margins["left_mm"]),
@@ -187,14 +181,15 @@ def _build_begin(state: _BuilderState, document: StructuredDocument, policy: Lon
                     "align": 3,
                     # Two-character first-line indent, the formal Chinese
                     # document convention the legacy renderer always applied.
-                    "indentFirst": 2 * policy.body_size_pt,
+                    "indentFirst": policy.body_indent_first_pt,
+                    **policy.body_paragraph_spacing,
                 },
                 {
                     "name": "Title",
                     "type": "paragraph",
                     "fontName": policy.heading_font["cjk"],
                     "fontNameAscii": policy.latin_font,
-                    "fontSize": _TITLE_SIZE_PT,
+                    "fontSize": policy.title_size_pt,
                     "color": "#000000",
                     # Native WPS Title can inherit Heading 1 outline membership.
                     "outlineLevel": 10,
@@ -207,13 +202,10 @@ def _build_begin(state: _BuilderState, document: StructuredDocument, policy: Lon
                         "type": "paragraph",
                         "fontName": policy.heading_font["cjk"],
                         "fontNameAscii": policy.latin_font,
-                        "fontSize": _HEADING_LEVEL_SIZE_PT[level],
+                        **policy.heading_styles[level],
                         "color": "#000000",
                         "outlineLevel": level,
                         "bold": True,
-                        "align": 1 if level == 1 else 0,
-                        "spaceBefore": _HEADING_SPACE_BEFORE_PT[level],
-                        "spaceAfter": _HEADING_SPACE_AFTER_PT[level],
                         "keepWithNext": True,
                     }
                     for level in range(1, 7)

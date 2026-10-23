@@ -792,6 +792,10 @@ class WindowsLongformExecutor(LongformExecutor):
             return
 
         if name == "writer.configure_page":
+            if "landscape" in args:
+                composer.set_orientation(args["landscape"])
+            if "pageWidth" in args and "pageHeight" in args:
+                composer.set_page_size(args["pageWidth"], args["pageHeight"])
             composer.set_margins(
                 args.get("marginTop", 72),
                 args.get("marginBottom", 72),

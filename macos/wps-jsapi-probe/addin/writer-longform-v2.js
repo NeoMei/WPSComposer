@@ -455,13 +455,13 @@
 
   function configurePage(document, args) {
     const setup = document.PageSetup;
+    setValue(setup, "Orientation", args.landscape === undefined ? undefined : (args.landscape ? 1 : 0));
     setValue(setup, "TopMargin", args.marginTop);
     setValue(setup, "BottomMargin", args.marginBottom);
     setValue(setup, "LeftMargin", args.marginLeft);
     setValue(setup, "RightMargin", args.marginRight);
     setValue(setup, "PageWidth", args.pageWidth);
     setValue(setup, "PageHeight", args.pageHeight);
-    setValue(setup, "Orientation", args.landscape === undefined ? undefined : (args.landscape ? 1 : 0));
   }
 
   function setDocumentMetadata(document, args) {
@@ -533,6 +533,13 @@
         style.Font.NameAscii = source.Font.NameAscii;
         style.Font.Size = source.Font.Size;
         style.Font.Bold = source.Font.Bold;
+      }
+      if (source && source.ParagraphFormat && style.ParagraphFormat) {
+        ["Alignment", "SpaceBefore", "SpaceAfter", "KeepWithNext",
+          "KeepTogether", "PageBreakBefore", "LineSpacingRule", "LineSpacing",
+          "LeftIndent", "RightIndent", "FirstLineIndent"].forEach(function (key) {
+          setValue(style.ParagraphFormat, key, source.ParagraphFormat[key]);
+        });
       }
       // SEQ \\s 1 resets on any outline-level-1 paragraph, even if that
       // paragraph has no list number. Explicit sequence-transparent headings

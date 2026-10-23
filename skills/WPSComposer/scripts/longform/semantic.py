@@ -113,6 +113,7 @@ class LongformConfig:
     bibliography_include_uncited: bool = True
     caption_numbering: str = "global"
     heading_numbering: str = "none"
+    typography_profile: str = "formal"
     layout_engine: str = "longform"
 
     def to_json(self) -> dict[str, Any]:
@@ -124,6 +125,7 @@ class LongformConfig:
             "figure_index": self.figure_index,
             "header": self.header,
             "heading_numbering": self.heading_numbering,
+            "typography_profile": self.typography_profile,
             "layout_engine": self.layout_engine,
             "short_title": self.short_title,
             "table_index": self.table_index,
@@ -740,6 +742,13 @@ def _build_config(
                 )
             )
             config.heading_numbering = "auto"
+
+    raw_profile = doc.metadata.get("typography_profile", "formal")
+    profile = str(raw_profile).strip().lower()
+    if profile in {"formal", "compact-explainer"}:
+        config.typography_profile = profile
+    else:
+        issues.append(_issue(CONFIG_VALUE_INVALID, "Invalid value for 'typography_profile'; using 'formal'."))
 
     # layout_engine
     raw_layout = doc.metadata.get("layout_engine", "")
