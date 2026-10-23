@@ -18,7 +18,7 @@
 ### 2. 标题分级排版（正式公文层级）
 - **H1 = 16pt 居中加粗；H2/H3 = 15pt；H4/H5 = 14pt；H6 = 12pt**，全部加粗 + `keep_with_next` + 段前/段后距
 - 封面 Title = 22pt
-- 常量在 `skills/WPSComposer/scripts/longform/plan.py`：`_HEADING_LEVEL_SIZE_PT` / `_HEADING_SPACE_BEFORE_PT` / `_HEADING_SPACE_AFTER_PT` / `_TITLE_SIZE_PT`（源自 `reference_styles.HEADING_STYLE_MAP`）
+- 正式默认及紧凑 profile 数值在 `skills/WPSComposer/scripts/longform/policy.py` 的 `build_policy()`，由 `plan.py` 的 `ensure_styles` 发射；不能只改旧常量或参考样式映射
 - **禁止**退回"单一基准值递减"（0.8.0 回退形态：H1=14→H2=13→H3=12）
 
 ### 3. 正文排版
@@ -34,6 +34,11 @@
 - 三方案原生格式须与 semantic 契约一致：decimal 为点分层级；chinese-formal 为“第一章 / 第一节 / 一、/（一）”；hybrid-bid 为“第一章 / 1.1 / 1.1.1 / 关键工法01：”。hybrid 的二、三级使用 legal 编号样式（COM 253），防止中文祖先编号渗入下级。
 - `chinese-outline` 支持“一、 / 1. / 1.1 / 1.1.1”；题名消费与正文层级提升后按章层级识别，不能因数字小节数量更多而误选 decimal，也不能将正式中文体系第三级的“一、”误当章标题。
 - M5 自身在原生引擎中完成编号、字段刷新及校验；发布后不得再调用 legacy 编号后处理，否则会覆盖有效编号并使目录缓存与版式证据失效。
+
+### 显式紧凑 profile 与行距模式
+- 上述字号、仿宋与缩进是 `typography_profile: formal` 默认不变量；`compact-explainer` 为显式 opt-in，不能反向改变旧文档默认。
+- 两种 profile 都显式请求 A4 和既有边距，横向对象节后恢复纵向；原生编号关联规则不因 profile 改变。
+- `lineSpacing` 是独立标量，必须同时保留显式 `lineSpacingRule="multiple"`；1.5/1.6 不能作为固定磅值下发。
 
 ### 5. Windows COM 样式键兼容
 - plan 发射 **camelCase** 样式键（对齐 macOS addin），`writer.py` `_STYLE_CAMEL_KEYS` 提供 snake_case 别名
